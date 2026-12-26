@@ -1,0 +1,9 @@
+{
+  "name": "flow",
+  "displayName": "Flow",
+  "version": "0.49.0",
+  "description": "Ticket-driven development workflow on GitHub Issues: brief, design, plan, spec with lead approval (or automatic), implement with tests and a fresh-context reviewer, open questions, retros.",
+  "author": { "name": "Orhun Kupeli" },
+  "license": "MIT",
+  "keywords": ["workflow", "tickets", "github-issues", "spec", "review"]
+}

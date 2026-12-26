@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fake deno for tests. Env: FAKE_DENO_CHECK_RC, FAKE_DENO_TEST_RC, FAKE_SB_LOG (appends each call).
+echo "deno $*" >>"${FAKE_SB_LOG:-/dev/null}"
+case "${1:-}" in
+  --version) echo "deno 2.5.0 (stable)" ;;
+  check) echo "Check $*"; exit "${FAKE_DENO_CHECK_RC:-0}" ;;
+  test) echo "ok | 3 passed | 0 failed"; exit "${FAKE_DENO_TEST_RC:-0}" ;;
+  run) echo "script ran: ${*: -1}"; exit "${FAKE_DENO_RUN_RC:-0}" ;;
+  *) echo "fake deno: unsupported $*" >&2; exit 1 ;;
+esac

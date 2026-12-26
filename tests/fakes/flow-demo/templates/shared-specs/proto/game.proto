@@ -1,0 +1,6 @@
+syntax = "proto3";
+package demo;
+
+message ClientEnvelope {
+  string id = 1;
+}

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fake docker for tests: `docker info` succeeds unless FAKE_DOCKER_DOWN=1.
+case "${1:-}" in
+  info) [[ ${FAKE_DOCKER_DOWN:-0} == 1 ]] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; echo "fake docker" ;;
+  *) echo "fake docker: unsupported $*" >&2; exit 1 ;;
+esac

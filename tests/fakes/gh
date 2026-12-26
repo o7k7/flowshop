@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+# Minimal fake of the gh CLI for testing scripts/ticket.sh. State lives in $FAKE_GH_STATE.
+# --jq is applied with the real jq. FAKE_GH_PERMISSION sets viewerPermission (default ADMIN).
+# pr merge marks the PR merged and closes the issue its body closes ("Closes #N"), as GitHub does on the default
+# branch; FAKE_GH_MERGE_FAIL=<message> makes it fail with that message (a required check, a conflict).
+import datetime, json, os, subprocess, sys
+
+STATE = os.environ["FAKE_GH_STATE"]
+URL = "https://github.com/acme/game"
+NOW = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load():
+    if os.path.exists(STATE):
+        return json.load(open(STATE))
+    return {"issues": [], "labels": [], "milestones": [], "user": "alice"}
+
+
+def save(s):
+    json.dump(s, open(STATE, "w"), indent=1)
+
+
+def opts(args):
+    out, pos, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("--"):
+            key = a[2:]
+            if key in ("force", "comments", "web", "fill", "merge", "squash", "rebase", "delete-branch"):
+                out[key] = True; i += 1; continue
+            out.setdefault(key, []).append(args[i + 1]); i += 2
+        elif a == "-R":
+            out.setdefault("repo", []).append(args[i + 1]); i += 2
+        elif a == "-f":
+            out.setdefault("f", []).append(args[i + 1]); i += 2
+        else:
+            pos.append(a); i += 1
+    return out, pos
+
+
+def jq(prog, data):
+    r = subprocess.run(["jq", "-r", prog], input=json.dumps(data), capture_output=True, text=True)
+    if r.returncode:
+        sys.stderr.write(r.stderr); sys.exit(1)
+    sys.stdout.write(r.stdout)
+
+
+def emit(o, data):
+    if "jq" in o:
+        jq(o["jq"][0], data)
+    else:
+        print(json.dumps(data))
+
+
+def read_body(path):
+    return sys.stdin.read() if path == "-" else open(path).read()
+
+
+def issue(s, n):
+    for it in s["issues"]:
+        if it["number"] == int(n):
+            return it
+    sys.stderr.write(f"issue {n} not found\n"); sys.exit(1)
+
+
+def need_label(s, name):
+    if name not in s["labels"]:
+        sys.stderr.write(f"could not add label: '{name}' not found\n"); sys.exit(1)
+
+
+s = load()
+args = sys.argv[1:]
+cmd, sub, rest = args[0], (args[1] if len(args) > 1 else ""), args[2:]
+o, pos = opts(rest)
+# Another repo (-R owner/repo, e.g. flow upstream): issues kept apart in s["repos"][name].
+other = o.get("repo", ["acme/game"])[0]
+if other != "acme/game" and cmd == "issue":
+    issues = s.setdefault("repos", {}).setdefault(other, [])
+    if sub == "list":
+        emit(o, [i for i in issues if i["state"] == "OPEN"])
+    elif sub == "create":
+        body = o["body"][0] if "body" in o else read_body(o["body-file"][0])
+        issues.append({"number": len(issues) + 1, "title": o["title"][0], "state": "OPEN", "body": body})
+        save(s); print(f"https://github.com/{other}/issues/{len(issues)}")
+    else:
+        sys.stderr.write(f"fake gh: unsupported {args}\n"); sys.exit(1)
+    sys.exit(0)
+
+if cmd == "issue" and sub == "list":
+    items = s["issues"]
+    if "label" in o:
+        items = [i for i in items if o["label"][0] in [l["name"] for l in i["labels"]]]
+    st = o.get("state", ["open"])[0]
+    if st != "all":
+        items = [i for i in items if i["state"] == st.upper()]
+    emit(o, sorted(items, key=lambda x: -x["number"]))
+elif cmd == "issue" and sub == "view":
+    it = issue(s, pos[0])
+    if "comments" in o and "json" not in o:
+        for c in it["comments"]:
+            print(f"author:\t{c['author']['login']}\n--\n{c['body']}\n--")
+    else:
+        emit(o, it)
+elif cmd == "issue" and sub == "create":
+    for l in o.get("label", []):
+        need_label(s, l)
+    ms = o.get("milestone", [None])[0]
+    if ms and ms not in s["milestones"]:
+        sys.stderr.write(f"milestone '{ms}' not found\n"); sys.exit(1)
+    n = max([i["number"] for i in s["issues"]] + [0]) + 1  # a project's numbers may have gaps (pull requests)
+    body = o["body"][0] if "body" in o else read_body(o["body-file"][0])
+    s["issues"].append({"number": n, "title": o["title"][0], "state": "OPEN",
+                        "labels": [{"name": l} for l in o.get("label", [])], "assignees": [],
+                        "milestone": {"title": ms} if ms else None, "body": body, "comments": [],
+                        "closedAt": None, "createdAt": NOW(), "updatedAt": NOW()})
+    save(s); print(f"{URL}/issues/{n}")
+elif cmd == "issue" and sub == "edit":
+    it = issue(s, pos[0])
+    for l in o.get("remove-label", []):
+        it["labels"] = [x for x in it["labels"] if x["name"] != l]
+    for l in o.get("add-label", []):
+        need_label(s, l)
+        if l not in [x["name"] for x in it["labels"]]:
+            it["labels"].append({"name": l})
+    for a in o.get("add-assignee", []):
+        login = s["user"] if a == "@me" else a
+        if login not in [x["login"] for x in it["assignees"]]:
+            it["assignees"].append({"login": login})
+    if "body-file" in o:
+        it["body"] = read_body(o["body-file"][0])
+    it["updatedAt"] = NOW()
+    save(s)
+elif cmd == "issue" and sub in ("close", "reopen"):
+    it = issue(s, pos[0])
+    it["state"] = "CLOSED" if sub == "close" else "OPEN"
+    it["closedAt"] = NOW() if sub == "close" else None
+    it["updatedAt"] = NOW()
+    save(s)
+elif cmd == "issue" and sub in ("pin", "unpin"):
+    issue(s, pos[0])
+elif cmd == "issue" and sub == "comment":
+    it = issue(s, pos[0])
+    body = o["body"][0] if "body" in o else read_body(o["body-file"][0])
+    it["comments"].append({"body": body, "createdAt": NOW(), "author": {"login": s["user"]}})
+    it["updatedAt"] = NOW()
+    save(s)
+elif cmd == "pr" and sub == "list":
+    head, st = o["head"][0], o.get("state", ["open"])[0].upper()
+    emit(o, [p for p in s.get("prs", []) if p["headRefName"] == head and (st == "ALL" or p["state"] == st)])
+elif cmd == "pr" and sub == "create":
+    prs = s.setdefault("prs", [])
+    n = 100 + len(prs)
+    prs.append({"number": n, "headRefName": o["head"][0], "state": "OPEN", "url": f"{URL}/pull/{n}",
+                "body": o.get("body", [""])[0]})
+    save(s); print(f"{URL}/pull/{n}")
+elif cmd == "pr" and sub == "merge":
+    url = pos[0] if pos else ""
+    pr = next((p for p in s.get("prs", []) if url in (p.get("url"), str(p.get("number")))), None)
+    if pr is None:
+        sys.stderr.write(f"no pull requests found for {url}\n"); sys.exit(1)
+    if os.environ.get("FAKE_GH_MERGE_FAIL"):
+        sys.stderr.write(os.environ["FAKE_GH_MERGE_FAIL"] + "\n"); sys.exit(1)
+    how = [k for k in ("merge", "squash", "rebase") if k in o]
+    if len(how) != 1:
+        sys.stderr.write("fake gh: pr merge needs one of --merge, --squash, --rebase\n"); sys.exit(1)
+    pr["state"], pr["mergedBy"] = "MERGED", how[0]
+    for n in __import__("re").findall(r"(?i)closes #(\d+)", pr.get("body", "")):
+        it = issue(s, n)
+        it["state"], it["closedAt"], it["updatedAt"] = "CLOSED", NOW(), NOW()
+    save(s)
+    print(f"✓ Merged pull request #{pr['number']}")
+elif cmd == "label" and sub == "create":
+    if rest[0] not in s["labels"]:
+        s["labels"].append(rest[0])
+    save(s)
+elif cmd == "label" and sub == "list":
+    emit(o, [{"name": l} for l in s["labels"]])
+elif cmd == "secret" and sub == "set":  # the value comes on stdin only, never as an argument
+    if "body" in o or "-b" in rest or len(rest) != 1:
+        sys.stderr.write("fake gh: secret values must come on stdin\n"); sys.exit(1)
+    s.setdefault("secrets", {})[rest[0]] = sys.stdin.read()
+    save(s)
+elif cmd == "secret" and sub == "list":
+    emit(o, [{"name": n} for n in s.get("secrets", {})])
+elif cmd == "run" and sub == "list":
+    for r in s.get("runs", []):
+        print(r)
+elif cmd == "api" and "actions/runners" in sub:
+    emit(o, {"total_count": len(s.get("runners", [])), "runners": s.get("runners", [])})
+elif cmd == "api":
+    if sub == "user":
+        emit(o, {"login": s["user"]})
+    elif "milestones" in sub and "f" in o:
+        s["milestones"].append(o["f"][0].split("=", 1)[1]); save(s); print("{}")
+    elif "milestones" in sub:
+        emit(o, [{"title": t} for t in s["milestones"]])
+elif cmd == "repo" and sub == "view":
+    emit(o, {"url": URL, "nameWithOwner": "acme/game",
+             "viewerPermission": os.environ.get("FAKE_GH_PERMISSION", "ADMIN")})
+elif cmd == "auth" and sub == "status":
+    print("Logged in as alice")
+else:
+    sys.stderr.write(f"fake gh: unsupported {args}\n"); sys.exit(1)

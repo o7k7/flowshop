@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Stack tools of the flow-supabase plugin. The flow plugin calls the generic verbs (rules, review-paths,
+# doctor, verify, init); the rest run as `flow stack supabase <command>`.
+set -euo pipefail
+
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export STACK_ROOT
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage: flow stack supabase <command>      (or flow-stack-supabase <command>)
+  verify check|data|test|build       type-check edge functions / (nothing) / local stack: apply migrations,
+                                     database and function tests, types up to date / (deploys are manual)
+  start | stop | status              the local stack (Docker; the first start downloads the images)
+  types                              regenerate the TypeScript types from the local database
+  guard "<command>"                  would the production guard block this command? (exit 2 = blocked)
+  guard-scan                         project scripts and targets that change production (for .flow/config)
+  doctor [--quick] [--brief]         stack part of the setup check
+  init                               add the stack's files to a flow project (also lists production wrappers)
+  rules | review-paths | version
+USAGE
+  exit 1
+}
+
+cmd="${1:-}"
+shift || true
+# -h / --help anywhere prints the usage and exits 0 before any work (no files written, nothing run).
+for a in "$cmd" "$@"; do
+  case "$a" in -h|--help)
+    (usage) 2>&1 || true
+    exit 0 ;;
+  esac
+done
+# Commands without arguments refuse any, so a mistyped option is not ignored.
+case "$cmd" in start|stop|status|types|rules|review-paths|version)
+  if [[ $# -gt 0 ]]; then echo "flow stack supabase $cmd takes no arguments (got: $*)" >&2; usage; fi ;;
+esac
+case "$cmd" in
+  rules) cat "$STACK_ROOT/rules/stack.md" ;;
+  review-paths)
+    printf '%s\n' supabase/migrations supabase/functions supabase/tests supabase/seed.sql supabase/config.toml \
+      ':(exclude)supabase/.temp' ':(exclude)supabase/.branches' ;;
+  version) sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STACK_ROOT/.claude-plugin/plugin.json" ;;
+  doctor) exec bash "$STACK_ROOT/scripts/doctor.sh" "$@" ;;
+  verify) exec bash "$STACK_ROOT/scripts/verify.sh" "$@" ;;
+  init) exec bash "$STACK_ROOT/scripts/init.sh" "$@" ;;
+  start|stop|status|types) exec bash "$STACK_ROOT/scripts/verify.sh" "$cmd" "$@" ;;
+  guard) [[ $# -ge 1 ]] || usage; exec python3 -I "$STACK_ROOT/scripts/guard.py" --check "$1" --cwd "$PWD" ;;
+  guard-scan) exec python3 -I "$STACK_ROOT/scripts/guard.py" --scan "${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}" ;;
+  *) usage ;;
+esac

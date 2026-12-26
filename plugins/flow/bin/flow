@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Command-line tools of the flow plugin. While the plugin is enabled, Claude Code puts this
+# directory on the Bash tool's PATH, so agents and commands run them as `flow <tool> ...`.
+set -euo pipefail
+
+FLOW_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export FLOW_ROOT
+
+usage() {
+  cat >&2 <<EOF
+Usage: flow <tool> [args]
+  ticket ...                 tickets on GitHub Issues (run "flow ticket" for its commands)
+  review prepare|post <N>    review input for the reviewer subagent / post its verdict
+  doctor [--quick] [--brief] check this machine and project, say what to fix
+  init <game|app> --stack S [--stack S2] [--ext E]  set up the current git repo for the flow workflow
+  adopt detect               what an existing project has (stacks, docs, commands, CI, issues), for /flow:adopt
+  loop [M1] [--max N] [--budget USD] [--wait] [--dry-run]  implement ready tickets one after another, unattended (/flow:loop)
+  loop report|status|stop [--now]  the last run's report / where the run is / end it after its step (--now: at once)
+  verify <check|data|test|build>  every stack: compile / data + logic tests / all tests (+ screenshots) / build
+  stack <list|rules|...|NAME CMD>  the project's stacks (run "flow stack" for details)
+  ext <list|add NAME|...>    the project's extension plugins (run "flow ext" for details)
+  guide <command>            the steps of a /flow command, with what the extensions add to them
+  health prepare|due         facts for /flow:health, or a reminder when a health check is due
+  upgrade                    bring this project up to the installed plugin versions (lead, on main)
+  model [agent]              the model this project set for a flow subagent (model.<agent>= in .flow/config)
+  usage [--by ticket|session]  token use and API-equivalent cost of this project's Claude Code sessions here
+  upstream "<title>" [--file f]  file an improvement for the shared flow plugins (a public issue)
+  version                    plugin version
+EOF
+  local t
+  t=$(bash "$FLOW_ROOT/scripts/ext.sh" tools 2>/dev/null || true)
+  if [[ -n $t ]]; then printf 'From extension plugins:\n%s\n' "$t" >&2; fi
+  exit 1
+}
+
+tool="${1:-}"
+shift || true
+
+# Tools that are one script each: scripts/<tool>.sh
+SCRIPT_TOOLS=" ticket review doctor init upstream health upgrade adopt model loop usage ext guide "
+script_tool() { [[ $1 =~ ^[a-z]+$ && $SCRIPT_TOOLS == *" $1 "* ]]; }
+# Tools of the extension plugins enabled here (bin/flow-ext-<name>): prints the one that has this tool.
+CORE_TOOLS="${SCRIPT_TOOLS}verify stack version "
+ext_of() {
+  local e t
+  [[ $1 =~ ^[a-z][a-z-]*$ && $CORE_TOOLS != *" $1 "* ]] || return 1
+  for e in $(bash "$FLOW_ROOT/scripts/ext.sh" available); do
+    t=$("flow-ext-$e" tools 2>/dev/null) || continue
+    if grep -qE "^ *$1( |$)" <<<"$t"; then echo "flow-ext-$e"; return 0; fi
+  done
+  return 1
+}
+
+# -h / --help anywhere prints the tool's usage and exits 0 before any work: no files written, no issues
+# created, no GitHub or network calls. Each script answers a lone --help with its usage; stack commands
+# go through stack.sh, which asks the stack plugin.
+wants_help() { local a; for a in "$@"; do case "$a" in -h|--help) return 0 ;; esac; done; return 1; }
+case "$tool" in -h|--help|help) (usage) 2>&1 || true; exit 0 ;; esac
+if ext=$(ext_of "$tool"); then
+  # In a project that does not name the extension the tool runs, but its rules, design steps and checks are missing.
+  if ! wants_help "$@"; then
+    e=${ext#flow-ext-}
+    dir="${FLOW_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+    if [[ -f $dir/.flow/config ]] && ! grep -x -- "$e" <<<"$(bash "$FLOW_ROOT/scripts/ext.sh" list)" >/dev/null; then
+      echo "note: this project does not use the flow-$e extension, so its rules, design steps and checks are missing: the lead runs flow ext add $e" >&2
+    fi
+  fi
+  exec "$ext" "$tool" "$@"
+fi
+if wants_help "$@"; then
+  if [[ $tool == stack ]]; then exec bash "$FLOW_ROOT/scripts/stack.sh" "$@"; fi
+  if [[ $tool == verify ]]; then bash "$FLOW_ROOT/scripts/stack.sh" --help 2>&1 || true
+  elif script_tool "$tool"; then bash "$FLOW_ROOT/scripts/$tool.sh" --help 2>&1 || true
+  else (usage) 2>&1 || true; fi
+  exit 0
+fi
+
+if script_tool "$tool"; then exec bash "$FLOW_ROOT/scripts/$tool.sh" "$@"; fi
+case "$tool" in
+  verify) exec bash "$FLOW_ROOT/scripts/stack.sh" verify "$@" ;;
+  stack) exec bash "$FLOW_ROOT/scripts/stack.sh" "$@" ;;
+  version) sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$FLOW_ROOT/.claude-plugin/plugin.json" ;;
+  *) usage ;;
+esac

@@ -1,0 +1,9 @@
+{
+  "name": "flow-demo",
+  "displayName": "Flow: demo stack",
+  "version": "0.1.0",
+  "description": "The smallest useful stack plugin: the test suite uses it, and it is a start for your own.",
+  "author": { "name": "Orhun Kupeli" },
+  "license": "MIT",
+  "dependencies": ["flow"]
+}

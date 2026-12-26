@@ -1,0 +1,29 @@
+{
+  "name": "flowshop",
+  "description": "Flowshop: a ticket workflow for Claude Code on GitHub Issues, with stack plugins.",
+  "owner": {
+    "name": "Orhun Kupeli"
+  },
+  "plugins": [
+    {
+      "name": "flow",
+      "source": "./plugins/flow",
+      "description": "Ticket-driven workflow on GitHub Issues with spec approval, tests and a fresh-context reviewer."
+    },
+    {
+      "name": "flow-supabase",
+      "source": "./plugins/flow-supabase",
+      "description": "Supabase backend: production guard for Claude, migrations and edge functions verified on the local stack."
+    },
+    {
+      "name": "flow-flutter",
+      "source": "./plugins/flow-flutter",
+      "description": "Flutter stack: analyze and format checks, flutter test with screenshots from widget tests, debug builds."
+    },
+    {
+      "name": "flow-web",
+      "source": "./plugins/flow-web",
+      "description": "Web stack (JS/TS, e.g. Three.js): checks, npm tests, browser UI tests with screenshots on any OS, Capacitor app builds."
+    }
+  ]
+}

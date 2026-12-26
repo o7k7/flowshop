@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Fake Supabase CLI for tests. Env: FAKE_SB_RUNNING=1 (local stack up), FAKE_SB_MIGRATE_RC, FAKE_SB_TEST_RC,
+# FAKE_SB_TYPES (output of gen types), FAKE_SB_LOG (appends each call).
+echo "supabase $*" >>"${FAKE_SB_LOG:-/dev/null}"
+case "${1:-}" in
+  --version) echo "2.103.0" ;;
+  init) mkdir -p supabase && printf '[api]\nport = 54321\n' >supabase/config.toml ;;
+  status)
+    [[ ${FAKE_SB_RUNNING:-0} == 1 ]] || { echo "supabase local development setup is not running." >&2; exit 1; }
+    echo "API URL: http://127.0.0.1:54321" ;;
+  start|stop) echo "fake $1" ;;
+  migration) [[ ${2:-} == up ]] && { echo "applied migrations"; exit "${FAKE_SB_MIGRATE_RC:-0}"; } ;;
+  test) echo "pgTAP: all tests passed"; exit "${FAKE_SB_TEST_RC:-0}" ;;
+  gen) printf '%s\n' "${FAKE_SB_TYPES:-export type Database = {}}" ;;
+  *) echo "fake supabase: unsupported $*" >&2; exit 1 ;;
+esac

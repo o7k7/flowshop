@@ -1,0 +1,10 @@
+{
+  "name": "flow-flutter",
+  "displayName": "Flow: Flutter stack",
+  "version": "0.1.5",
+  "description": "Flutter stack for the flow workflow: flutter analyze and format checks, flutter test with screenshots from widget tests (no device needed), debug builds.",
+  "author": { "name": "Orhun Kupeli" },
+  "license": "MIT",
+  "keywords": ["flutter", "dart", "mobile"],
+  "dependencies": ["flow"]
+}

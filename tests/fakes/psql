@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake psql for tests: logs the call, exit FAKE_SQL_RC.
+echo "psql $*" >>"${FAKE_SB_LOG:-/dev/null}"
+echo "fake psql ran"
+exit "${FAKE_SQL_RC:-0}"

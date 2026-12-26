@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The demo stack: every verb the flow plugin calls (docs/GUIDE.md, "Writing a stack adapter"), each as small as it can be.
+set -euo pipefail
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STACK_ROOT/.claude-plugin/plugin.json"; }
+usage() { echo "Usage: flow stack demo <rules|review-paths|doctor|verify <step>|init|loop-allow|generated|regen|version>"; }
+
+for a in "$@"; do case "$a" in -h|--help) usage; exit 0 ;; esac; done
+case "${1:-}" in
+  rules) cat "$STACK_ROOT/rules/stack.md" ;;
+  review-paths) printf '%s\n' sim server-go client-demo shared-specs/proto shared-specs/data shared-specs/ARCHITECTURE.md ':(exclude)sim/Runtime/Generated' ':(exclude)*.demo' ;;
+  loop-allow) printf '%s\n' 'Bash(dotnet build:*)' 'Bash(dotnet test:*)' ;;
+  generated) echo sim/Runtime/Generated ;;
+  regen) mkdir -p sim/Runtime/Generated ;;
+  version) version ;;
+  doctor)
+    want=$(sed -n 's/^min\.flow-demo=//p' .flow/config 2>/dev/null | tr -d '\r' | tail -n1)
+    have=$(version)
+    [[ " $* " == *" --brief "* ]] || echo "Stack: Demo"
+    # The older of the two versions, compared part by part as numbers.
+    if [[ -n $want && $want != "$have" && $(printf '%s\n%s\n' "$want" "$have" | sort -t. -k1,1n -k2,2n -k3,3n | head -n1) == "$have" ]]; then
+      printf '  FAIL  %s\n        -> %s\n' "flow-demo plugin $have is older than this project needs ($want)" "update the plugin, then restart claude"
+    fi ;;
+  verify) echo "demo $2: nothing to run" ;;
+  init)
+    (cd "$STACK_ROOT/templates" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
+      if [[ -e $f ]]; then echo "  keep   $f"; else mkdir -p "$(dirname "$f")"; cp "$STACK_ROOT/templates/$f" "$f"; echo "  seed   $f"; fi
+    done
+    grep -q '^min\.flow-demo=' .flow/config 2>/dev/null || echo "min.flow-demo=$(version)" >>.flow/config
+    if [[ -f ONBOARDING.md ]] && ! grep -q '^## Stack: Demo' ONBOARDING.md; then
+      printf '\n## Stack: Demo\nNothing to install.\n' >>ONBOARDING.md
+    fi ;;
+  *) usage >&2; exit 1 ;;
+esac

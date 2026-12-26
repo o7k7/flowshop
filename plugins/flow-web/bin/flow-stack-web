@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Stack tools of the flow-web plugin (JavaScript/TypeScript web apps and games, optional Capacitor shell).
+# The flow plugin calls the generic verbs (rules, review-paths, doctor, verify, init); the rest run as
+# `flow stack web <command>`.
+set -euo pipefail
+
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export STACK_ROOT
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage: flow stack web <command>      (or flow-stack-web <command>)
+  verify check|data|test|build [web|android|ios]   lint/typecheck or syntax check / data + npm test /
+                                     npm test + UI tests with screenshots / web build, Capacitor app build
+  capacitor                          add a Capacitor app shell (capacitor.config.json)
+  setup                              add the browser helper (tests/flow/browser.mjs) to the project
+  doctor [--quick] [--brief]         stack part of the setup check
+  init                               add the stack's files to a flow project
+  rules | review-paths | assets-dir | version
+USAGE
+  exit 1
+}
+
+app() { local d; d=$(sed -n 's/^web\.project=//p' .flow/config 2>/dev/null | tr -d '\r' | tail -n1); echo "${d:-.}"; }
+
+cmd="${1:-}"
+shift || true
+# -h / --help anywhere prints the usage and exits 0 before any work (no files written, nothing run).
+for a in "$cmd" "$@"; do
+  case "$a" in -h|--help)
+    (usage) 2>&1 || true
+    exit 0 ;;
+  esac
+done
+# Commands without arguments refuse any, so a mistyped option is not ignored.
+case "$cmd" in setup|capacitor|rules|review-paths|assets-dir|version)
+  if [[ $# -gt 0 ]]; then echo "flow stack web $cmd takes no arguments (got: $*)" >&2; usage; fi ;;
+esac
+case "$cmd" in
+  rules) cat "$STACK_ROOT/rules/stack.md" ;;
+  review-paths)
+    A=$(app); [[ $A == . ]] && A="" || A="${A#./}/"
+    printf '%s\n' "${A:-.}" ':(exclude)*.min.js' ':(exclude)package-lock.json' ':(exclude)node_modules' \
+      ":(exclude)${A}dist" ":(exclude)${A}build" ":(exclude)${A}android" ":(exclude)${A}ios" \
+      ":(exclude)${A}test-output" ':(exclude)shared-specs' ':(exclude)*.png' ':(exclude)*.glb' ;;
+  assets-dir) A=$(app); if [[ $A == . ]]; then echo assets/models; else echo "${A#./}/assets/models"; fi ;;
+  version) sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STACK_ROOT/.claude-plugin/plugin.json" ;;
+  doctor) exec bash "$STACK_ROOT/scripts/doctor.sh" "$@" ;;
+  verify) exec bash "$STACK_ROOT/scripts/verify.sh" "$@" ;;
+  capacitor) exec bash "$STACK_ROOT/scripts/verify.sh" capacitor ;;
+  init) exec bash "$STACK_ROOT/scripts/init.sh" "$@" ;;
+  setup) exec bash "$STACK_ROOT/scripts/init.sh" --setup ;;
+  *) usage ;;
+esac

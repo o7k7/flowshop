@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Stack tools of the flow-flutter plugin. The flow plugin calls the generic verbs (rules, review-paths,
+# doctor, verify, init); the rest run as `flow stack flutter <command>`.
+set -euo pipefail
+
+STACK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export STACK_ROOT
+
+usage() {
+  cat >&2 <<'USAGE'
+Usage: flow stack flutter <command>      (or flow-stack-flutter <command>)
+  verify check|data|test|build [target]  analyze + format check / data copy + tests / tests with screenshots /
+                                     debug build (apk, appbundle, web, ios, linux; default apk)
+  run <flutter args>                 the project's Flutter with any arguments (e.g. run pub get)
+  setup                              add the screenshot helper (test/flow/screenshot.dart) to the project
+  doctor [--quick] [--brief]         stack part of the setup check
+  init                               add the stack's files to a flow project (flutter create when new)
+  rules | review-paths | assets-dir | version
+USAGE
+  exit 1
+}
+
+app() { local d; d=$(sed -n 's/^flutter\.project=//p' .flow/config 2>/dev/null | tr -d '\r' | tail -n1); echo "${d:-.}"; }
+
+cmd="${1:-}"
+shift || true
+# -h / --help anywhere prints the usage and exits 0 before any work (no files written, nothing run).
+# `run` passes its arguments on, so the tool it runs answers --help itself.
+if [[ $cmd != run ]]; then
+  for a in "$cmd" "$@"; do
+    case "$a" in -h|--help)
+      (usage) 2>&1 || true
+      exit 0 ;;
+    esac
+  done
+fi
+# Commands without arguments refuse any, so a mistyped option is not ignored.
+case "$cmd" in setup|rules|review-paths|assets-dir|version)
+  if [[ $# -gt 0 ]]; then echo "flow stack flutter $cmd takes no arguments (got: $*)" >&2; usage; fi ;;
+esac
+case "$cmd" in
+  rules) cat "$STACK_ROOT/rules/stack.md" ;;
+  review-paths)
+    A=$(app); A=${A#./}; [[ $A == . ]] && A="" || A="$A/"
+    printf '%s\n' "${A}lib" "${A}test" "${A}integration_test" "${A}pubspec.yaml" "${A}analysis_options.yaml" \
+      ':(exclude)*.g.dart' ':(exclude)*.freezed.dart' ':(exclude)*.mocks.dart' ":(exclude)${A}lib/l10n/generated" \
+      ":(exclude)${A}lib/src/l10n/generated" ":(exclude)${A}test/flow" ;;
+  assets-dir) A=$(app); if [[ $A == . ]]; then echo assets/models; else echo "${A#./}/assets/models"; fi ;;
+  version) sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STACK_ROOT/.claude-plugin/plugin.json" ;;
+  doctor) exec bash "$STACK_ROOT/scripts/doctor.sh" "$@" ;;
+  verify) exec bash "$STACK_ROOT/scripts/verify.sh" "$@" ;;
+  init) exec bash "$STACK_ROOT/scripts/init.sh" "$@" ;;
+  setup) exec bash "$STACK_ROOT/scripts/init.sh" --setup ;;
+  run) exec bash "$STACK_ROOT/scripts/verify.sh" run "$@" ;;
+  *) usage ;;
+esac

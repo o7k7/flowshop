@@ -1,0 +1,10 @@
+{
+  "name": "flow-supabase",
+  "displayName": "Flow: Supabase stack",
+  "version": "0.1.5",
+  "description": "Supabase backend stack for the flow workflow: a production guard that stops Claude from changing the hosted project, migrations and edge functions verified against the local stack, generated types kept in sync.",
+  "author": { "name": "Orhun Kupeli" },
+  "license": "MIT",
+  "keywords": ["supabase", "postgres", "deno", "edge-functions"],
+  "dependencies": ["flow"]
+}
